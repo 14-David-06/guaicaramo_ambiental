@@ -1,9 +1,24 @@
 import { SignJWT, jwtVerify } from 'jose';
 import { cookies } from 'next/headers';
 
-const secretKey = new TextEncoder().encode(
-  process.env.SESSION_SECRET || 'default-secret-key-change-in-production'
-);
+const LONGITUD_MINIMA_SECRETO = 32;
+
+/**
+ * Devuelve la llave con la que se firman y verifican las sesiones.
+ * Falla cerrado: si SESSION_SECRET no está configurada o es demasiado corta,
+ * lanza un error en vez de usar un valor por defecto (con un valor fijo en el
+ * código cualquiera podría fabricar una sesión válida para cualquier usuario).
+ */
+export function getSessionSecretKey(): Uint8Array {
+  const secreto = process.env.SESSION_SECRET;
+  if (!secreto) {
+    throw new Error('SESSION_SECRET no está configurada: no se pueden firmar ni verificar sesiones.');
+  }
+  if (secreto.length < LONGITUD_MINIMA_SECRETO) {
+    throw new Error(`SESSION_SECRET debe tener al menos ${LONGITUD_MINIMA_SECRETO} caracteres.`);
+  }
+  return new TextEncoder().encode(secreto);
+}
 
 export interface SessionPayload {
   userId: string;
@@ -18,12 +33,13 @@ export async function encrypt(payload: SessionPayload): Promise<string> {
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuedAt()
     .setExpirationTime('24h')
-    .sign(secretKey);
+    .sign(getSessionSecretKey());
 }
 
 export async function decrypt(token: string): Promise<SessionPayload | null> {
   try {
-    const { payload } = await jwtVerify(token, secretKey, {
+    // Si falta el secreto, getSessionSecretKey() lanza y el catch devuelve null
+    const { payload } = await jwtVerify(token, getSessionSecretKey(), {
       algorithms: ['HS256'],
     });
     return payload as unknown as SessionPayload;
